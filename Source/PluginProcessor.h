@@ -1,0 +1,64 @@
+#pragma once
+#include <JuceHeader.h>
+#include "DSP/KickDetector.h"
+#include "DSP/SidechainDucker.h"
+#include "DSP/DynamicFrequencyDucker.h"
+#include "DSP/PhaseAligner.h"
+#include "DSP/BassEnhancer.h"
+#include "DSP/SignalAnalyzer.h"
+#include "Presets/PresetManager.h"
+
+class AshkarSubGlueProcessor : public juce::AudioProcessor {
+public:
+    AshkarSubGlueProcessor();
+    ~AshkarSubGlueProcessor() override = default;
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "ASHKAR SUB-GLUE"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return "Default"; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
+
+    void switchMode(bool toAutoMode);
+    ashkar::dsp::AutoAnalysisResult runAutoAnalysisAndApply();
+    void triggerAutoPhaseAlign();
+
+    juce::AudioProcessorValueTreeState apvts;
+    std::atomic<float> atomicGainReductionDb { 0.0f };
+    std::atomic<float> atomicPhaseCorrelation { 0.0f };
+    std::atomic<bool> atomicTriggerActive { false };
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    juce::ValueTree savedAutoState;
+    juce::ValueTree savedManualState;
+    bool currentAutoMode = true;
+
+    juce::SmoothedValue<float> inputGainSmooth, outputGainSmooth;
+    ashkar::dsp::KickDetector kickDetector;
+    ashkar::dsp::SidechainDucker sidechainDucker;
+    ashkar::dsp::DynamicFrequencyDucker dynamicEq;
+    ashkar::dsp::PhaseAligner phaseAligner;
+    ashkar::dsp::BassEnhancer bassEnhancer;
+    ashkar::dsp::SignalAnalyzer signalAnalyzer;
+    ashkar::presets::PresetManager presetManager;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AshkarSubGlueProcessor)
+};
