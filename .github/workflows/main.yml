@@ -28,7 +28,9 @@ jobs:
         run: choco install innosetup -y --no-progress
       - name: Build Setup.exe Installer
         shell: pwsh
-        run: & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3SourceDir=..\build\AshkarSubGlue_artefacts\Release\VST3\ASHKAR SUB-GLUE.vst3" "installer\AshkarSubGlue.iss"
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DVst3SourceDir=..\build\AshkarSubGlue_artefacts\Release\VST3\ASHKAR SUB-GLUE.vst3" "installer\AshkarSubGlue.iss"
       - uses: actions/upload-artifact@v4
         with:
           name: ASHKAR-SUB-GLUE-Windows-Setup-v1.0.0-x64
