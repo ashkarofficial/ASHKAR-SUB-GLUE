@@ -1,0 +1,35 @@
+name: Build Windows x64 VST3 & Setup.exe
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build-windows-vst3:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure CMake (Visual Studio 2022 x64)
+        shell: pwsh
+        env:
+          ASHKAR_LICENSE_API_URL: ${{ vars.ASHKAR_LICENSE_API_URL }}
+          ASHKAR_ED25519_PUBKEY_HEX: ${{ vars.ASHKAR_ED25519_PUBKEY_HEX }}
+          ASHKAR_PURCHASE_URL: ${{ vars.ASHKAR_PURCHASE_URL }}
+          ASHKAR_SUPPORT_URL: ${{ vars.ASHKAR_SUPPORT_URL }}
+        run: |
+          $cmakeArgs = @("-B", "build", "-G", "Visual Studio 17 2022", "-A", "x64", "-DASHKAR_COPY_PLUGIN_AFTER_BUILD=OFF")
+          if (-not [string]::IsNullOrWhiteSpace($env:ASHKAR_LICENSE_API_URL)) { $cmakeArgs += "-DASHKAR_LICENSE_API_URL=$($env:ASHKAR_LICENSE_API_URL)" }
+          if (-not [string]::IsNullOrWhiteSpace($env:ASHKAR_ED25519_PUBKEY_HEX)) { $cmakeArgs += "-DASHKAR_ED25519_PUBKEY_HEX=$($env:ASHKAR_ED25519_PUBKEY_HEX)" }
+          if (-not [string]::IsNullOrWhiteSpace($env:ASHKAR_PURCHASE_URL)) { $cmakeArgs += "-DASHKAR_PURCHASE_URL=$($env:ASHKAR_PURCHASE_URL)" }
+          if (-not [string]::IsNullOrWhiteSpace($env:ASHKAR_SUPPORT_URL)) { $cmakeArgs += "-DASHKAR_SUPPORT_URL=$($env:ASHKAR_SUPPORT_URL)" }
+          cmake @cmakeArgs
+      - name: Build ASHKAR SUB-GLUE VST3 (Release)
+        run: cmake --build build --config Release --target AshkarSubGlue_VST3 --parallel
+      - name: Install Inno Setup 6
+        run: choco install innosetup -y --no-progress
+      - name: Build Setup.exe Installer
+        shell: pwsh
+        run: & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3SourceDir=..\build\AshkarSubGlue_artefacts\Release\VST3\ASHKAR SUB-GLUE.vst3" "installer\AshkarSubGlue.iss"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ASHKAR-SUB-GLUE-Windows-Setup-v1.0.0-x64
+          path: installer/output/ASHKAR-SUB-GLUE-Windows-Setup-v1.0.0-x64.exe
