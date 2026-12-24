@@ -3,6 +3,9 @@
 AshkarSubGlueEditor::AshkarSubGlueEditor(AshkarSubGlueProcessor& p)
     : AudioProcessorEditor(&p), processor(p) {
     setLookAndFeel(&lnf);
+    setResizable(true, true);
+    setResizeLimits(765, 495, 1632, 1056);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio(1020.0 / 660.0);
     setSize(1020, 660);
 
     auto initKnob = [this](juce::Slider& s) {
@@ -29,15 +32,39 @@ AshkarSubGlueEditor::AshkarSubGlueEditor(AshkarSubGlueProcessor& p)
     autoAnalyzeBtn.onClick = [this] { processor.runAutoAnalysisAndApply(); };
     manualModeBtn.onClick = [this] { processor.switchMode(false); };
     autoAlignBtn.onClick = [this] { processor.triggerAutoPhaseAlign(); };
+    licenseInfoBtn.onClick = [this] {
+        licenseStatusOverlay = std::make_unique<ashkar::ui::LicenseStatusComponent>(
+            processor.getLicenseManager(), [this] { licenseStatusOverlay.reset(); });
+        addAndMakeVisible(*licenseStatusOverlay);
+        licenseStatusOverlay->setBounds(getLocalBounds());
+    };
 
     addAndMakeVisible(autoAnalyzeBtn);
     addAndMakeVisible(manualModeBtn);
     addAndMakeVisible(autoAlignBtn);
+    addAndMakeVisible(licenseInfoBtn);
 
+    syncActivationOverlay();
     startTimerHz(30);
 }
 
 AshkarSubGlueEditor::~AshkarSubGlueEditor() { setLookAndFeel(nullptr); }
+
+void AshkarSubGlueEditor::syncActivationOverlay() {
+    if (!processor.getLicenseManager().isLicensed()) {
+        if (!activationOverlay) {
+            activationOverlay = std::make_unique<ashkar::ui::ActivationComponent>(
+                processor.getLicenseManager(), [this] {
+                    activationOverlay.reset();
+                    repaint();
+                });
+            addAndMakeVisible(*activationOverlay);
+            activationOverlay->setBounds(getLocalBounds());
+        }
+    } else {
+        activationOverlay.reset();
+    }
+}
 
 void AshkarSubGlueEditor::timerCallback() {
     displayGrDb = processor.atomicGainReductionDb.load();
@@ -68,6 +95,8 @@ void AshkarSubGlueEditor::paint(juce::Graphics& g) {
 }
 
 void AshkarSubGlueEditor::resized() {
+    licenseInfoBtn.setBounds(getWidth() - 108, 10, 90, 28);
+
     auto area = getLocalBounds().reduced(24);
     area.removeFromTop(276);
     auto topBtns = area.removeFromTop(34);
@@ -88,4 +117,7 @@ void AshkarSubGlueEditor::resized() {
     dynDepthKnob.setBounds(area.removeFromLeft(kw));
     satKnob.setBounds(area.removeFromLeft(kw));
     mixKnob.setBounds(area.removeFromLeft(kw));
+
+    if (activationOverlay) activationOverlay->setBounds(getLocalBounds());
+    if (licenseStatusOverlay) licenseStatusOverlay->setBounds(getLocalBounds());
 }

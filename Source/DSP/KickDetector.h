@@ -1,16 +1,16 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastBiquad.h"
 #include <cmath>
 
 namespace ashkar::dsp {
 
 class KickDetector {
 public:
-    void prepare(double sampleRate, int maxBlockSize) {
+    void prepare(double sampleRate, int /*maxBlockSize*/) {
         sr = sampleRate;
-        juce::dsp::ProcessSpec spec { sampleRate, static_cast<juce::uint32>(maxBlockSize), 1 };
-        hpf.prepare(spec);
-        lpf.prepare(spec);
+        lastHpfHz = -1.0f;
+        lastLpfHz = -1.0f;
         updateFilters(35.0f, 240.0f);
         reset();
     }
@@ -18,18 +18,24 @@ public:
     void reset() {
         hpf.reset();
         lpf.reset();
-        adaptiveFloorDb = -42.0f;
+        adaptiveFloorDb = -44.0f;
         envLinear = 0.0f;
         triggerActive = false;
         holdSamplesLeft = 0;
         retriggerGuardSamples = 0;
     }
 
-    void updateFilters(float hpfHz, float lpfHz) {
+    void updateFilters(float hpfHz, float lpfHz) noexcept {
         const float safeHpf = juce::jlimit(20.0f, 250.0f, hpfHz);
         const float safeLpf = juce::jlimit(safeHpf + 30.0f, 2000.0f, lpfHz);
-        *hpf.coefficients = *juce::dsp::IIR::Coefficients<float>::makeHighPass(sr, safeHpf, 0.707f);
-        *lpf.coefficients = *juce::dsp::IIR::Coefficients<float>::makeLowPass(sr, safeLpf, 0.707f);
+        if (std::abs(safeHpf - lastHpfHz) > 0.1f) {
+            hpf.setHighPass(sr, safeHpf, 0.7071);
+            lastHpfHz = safeHpf;
+        }
+        if (std::abs(safeLpf - lastLpfHz) > 0.1f) {
+            lpf.setLowPass(sr, safeLpf, 0.7071);
+            lastLpfHz = safeLpf;
+        }
     }
 
     float processSample(float monoTriggerInput,
@@ -38,7 +44,8 @@ public:
                         float sensitivityPct,
                         float manualThresholdDb,
                         int holdSamples) noexcept {
-        const float hpOut = hpf.processSample(monoTriggerInput);
+        const float safeIn = std::isfinite(monoTriggerInput) ? monoTriggerInput : 0.0f;
+        const float hpOut = hpf.processSample(safeIn);
         const float filtered = lpf.processSample(hpOut);
         lastFilteredSample = filtered;
 
@@ -58,7 +65,7 @@ public:
 
         const float sensNorm = juce::jlimit(0.0f, 1.0f, sensitivityPct * 0.01f);
         const float effectiveThreshDb = autoMode
-            ? juce::jlimit(-44.0f, -4.0f, adaptiveFloorDb + (1.0f - sensNorm) * 20.0f + 6.0f)
+            ? juce::jlimit(-44.0f, -5.0f, adaptiveFloorDb + (1.0f - sensNorm) * 18.0f + 6.0f)
             : (manualThresholdDb - sensNorm * 8.0f);
 
         if (retriggerGuardSamples > 0) --retriggerGuardSamples;
@@ -76,6 +83,7 @@ public:
             --holdSamplesLeft;
         } else {
             triggerActive = false;
+            envLinear *= 0.9975f;
         }
 
         return filtered;
@@ -86,8 +94,10 @@ public:
 
 private:
     double sr = 48000.0;
-    juce::dsp::IIR::Filter<float> hpf, lpf;
-    float adaptiveFloorDb = -42.0f;
+    FastBiquad hpf, lpf;
+    float lastHpfHz = -1.0f;
+    float lastLpfHz = -1.0f;
+    float adaptiveFloorDb = -44.0f;
     float envLinear = 0.0f;
     float lastFilteredSample = 0.0f;
     bool triggerActive = false;

@@ -7,6 +7,7 @@
 #include "DSP/BassEnhancer.h"
 #include "DSP/SignalAnalyzer.h"
 #include "Presets/PresetManager.h"
+#include "License/LicenseManager.h"
 
 class AshkarSubGlueProcessor : public juce::AudioProcessor {
 public:
@@ -24,7 +25,7 @@ public:
     const juce::String getName() const override { return "ASHKAR SUB-GLUE"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override { return 0.15; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -39,6 +40,9 @@ public:
     ashkar::dsp::AutoAnalysisResult runAutoAnalysisAndApply();
     void triggerAutoPhaseAlign();
 
+    ashkar::license::LicenseManager& getLicenseManager() noexcept { return licenseManager; }
+    ashkar::presets::PresetManager& getPresetManager() noexcept { return presetManager; }
+
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> atomicGainReductionDb { 0.0f };
     std::atomic<float> atomicPhaseCorrelation { 0.0f };
@@ -51,6 +55,10 @@ private:
     juce::ValueTree savedManualState;
     bool currentAutoMode = true;
 
+    std::array<std::array<float, 256>, 2> bypassDelayRing {};
+    int bypassDelayWrite = 0;
+
+    ashkar::license::LicenseManager licenseManager;
     juce::SmoothedValue<float> inputGainSmooth, outputGainSmooth;
     ashkar::dsp::KickDetector kickDetector;
     ashkar::dsp::SidechainDucker sidechainDucker;

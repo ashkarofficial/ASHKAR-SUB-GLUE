@@ -1,0 +1,17 @@
+ASHKAR AUDIO END-USER SOFTWARE LICENSE AGREEMENT (EULA)
+Product: ASHKAR SUB-GLUE (Product 003) - Version 1.0.0 (Windows x64 & macOS Universal)
+
+1. GRANT OF LICENSE
+ASHKAR Audio ("Licensor") grants you ("Licensee") a non-exclusive, non-transferable perpetual license to install and use ASHKAR SUB-GLUE on one (1) authorized physical computer (Windows x64 or macOS) at a time per valid commercial license key. You may open unlimited plugin instances across multiple supported plugin formats (VST3, AU, AAX where available) and multiple DAWs on that authorized computer.
+
+2. HARDWARE AUTHORIZATION & OFFLINE USE
+Initial online activation binds your license key to a one-way cryptographic hash of stable hardware identifiers on your computer. After activation, the software operates offline without continuous internet checks. A Windows computer and a macOS computer count as separate physical devices. Hardware transfers to a replacement computer are handled through ASHKAR Support / ASHKAR LICENSE CENTER.
+
+3. RESTRICTIONS
+You may not reverse engineer, decompile, redistribute, resell, or share license keys or unlocked copies of this software.
+
+4. PRIVACY
+Only your purchase email, license verification data, and a privacy-preserving cryptographic hash of stable device identifiers are processed for activation and anti-piracy protection. Raw hardware serial numbers are never transmitted in plain text.
+
+5. WARRANTY & SUPPORT
+This software is provided "AS IS" without warranty of any kind. For support or hardware transfer requests, contact ASHKAR Audio support at https://ashkaraudio.com/support.

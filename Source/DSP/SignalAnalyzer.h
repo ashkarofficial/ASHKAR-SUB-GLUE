@@ -1,8 +1,10 @@
 #pragma once
 #include <JuceHeader.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <vector>
 
 namespace ashkar::dsp {
 
@@ -27,44 +29,63 @@ struct AutoAnalysisResult {
 
 class SignalAnalyzer {
 public:
-    static constexpr int kFftOrder = 11; // 2048 samples
+    static constexpr int kFftOrder = 13; // 8192 samples (~5.86 Hz/bin @ 48 kHz)
     static constexpr int kFftSize = 1 << kFftOrder;
 
     void prepare(double sampleRate) {
         sr = sampleRate;
-        kickRing.fill(0.0f);
-        bassRing.fill(0.0f);
+        kickRing.assign(kFftSize, 0.0f);
+        bassRing.assign(kFftSize, 0.0f);
+        kFft.assign(kFftSize * 2, 0.0f);
+        bFft.assign(kFftSize * 2, 0.0f);
+        kTemp.assign(kFftSize, 0.0f);
+        bTemp.assign(kFftSize, 0.0f);
         writePos.store(0);
     }
 
-    // Audio-thread lock-free ring push (no allocations)
+    // Audio-thread lock-free ring push (zero allocations)
     void pushSamples(float kickMono, float bassMono) noexcept {
+        if (kickRing.empty()) return;
         const int idx = writePos.load(std::memory_order_relaxed);
-        kickRing[idx] = kickMono;
-        bassRing[idx] = bassMono;
+        kickRing[idx] = std::isfinite(kickMono) ? kickMono : 0.0f;
+        bassRing[idx] = std::isfinite(bassMono) ? bassMono : 0.0f;
         writePos.store((idx + 1) % kFftSize, std::memory_order_release);
     }
 
     // Message-thread FFT & cross-correlation analysis for Auto Mode
     AutoAnalysisResult analyzeSnapshot() {
         AutoAnalysisResult res;
-        std::array<float, kFftSize * 2> kFft {};
-        std::array<float, kFftSize * 2> bFft {};
+        if (kickRing.empty()) return res;
 
         const int head = writePos.load(std::memory_order_acquire);
-        float kPeak = 0.0f, bPeak = 0.0f;
+        double kSum = 0.0, bSum = 0.0;
         for (int i = 0; i < kFftSize; ++i) {
             const int idx = (head + i) % kFftSize;
+            kTemp[i] = kickRing[idx];
+            bTemp[i] = bassRing[idx];
+            kSum += kTemp[i];
+            bSum += bTemp[i];
+        }
+
+        const float kMean = static_cast<float>(kSum / kFftSize);
+        const float bMean = static_cast<float>(bSum / kFftSize);
+
+        float kAcPeak = 0.0f, bAcPeak = 0.0f;
+        std::fill(kFft.begin(), kFft.end(), 0.0f);
+        std::fill(bFft.begin(), bFft.end(), 0.0f);
+
+        for (int i = 0; i < kFftSize; ++i) {
             const float win = 0.5f * (1.0f - std::cos(juce::MathConstants<float>::twoPi * i / (kFftSize - 1)));
-            const float kv = kickRing[idx];
-            const float bv = bassRing[idx];
-            kPeak = std::max(kPeak, std::abs(kv));
-            bPeak = std::max(bPeak, std::abs(bv));
+            const float kv = kTemp[i] - kMean;
+            const float bv = bTemp[i] - bMean;
+            kAcPeak = std::max(kAcPeak, std::abs(kv));
+            bAcPeak = std::max(bAcPeak, std::abs(bv));
             kFft[i] = kv * win;
             bFft[i] = bv * win;
         }
 
-        if (kPeak < 1e-4f || bPeak < 1e-4f) {
+        // Reject silent or DC-only inputs
+        if (kAcPeak < 1e-4f || bAcPeak < 1e-4f) {
             res.valid = false;
             return res;
         }
@@ -74,11 +95,12 @@ public:
 
         const float hzPerBin = static_cast<float>(sr) / static_cast<float>(kFftSize);
         const int minBin = juce::jmax(1, static_cast<int>(30.0f / hzPerBin));
-        const int maxBin = juce::jmin(kFftSize / 2 - 1, static_cast<int>(210.0f / hzPerBin));
+        const int maxBin = juce::jmin(kFftSize / 2 - 2, static_cast<int>(210.0f / hzPerBin));
 
         float maxK = 0.0f, maxB = 0.0f, maxOverlap = 0.0f;
         int kBin = minBin, bBin = minBin, cBin = minBin;
-        double overlapSum = 0.0, totalSum = 0.0;
+        double dotMag = 0.0, kMagSq = 0.0, bMagSq = 0.0;
+        double dotPow = 0.0, kPowSq = 0.0, bPowSq = 0.0;
 
         for (int b = minBin; b <= maxBin; ++b) {
             const float km = kFft[b];
@@ -87,16 +109,87 @@ public:
             if (bm > maxB) { maxB = bm; bBin = b; }
             const float ov = std::sqrt(km * bm);
             if (ov > maxOverlap) { maxOverlap = ov; cBin = b; }
-            overlapSum += ov;
-            totalSum += km + bm;
+            dotMag += static_cast<double>(km) * bm;
+            kMagSq += static_cast<double>(km) * km;
+            bMagSq += static_cast<double>(bm) * bm;
+            const double kp = static_cast<double>(km) * km;
+            const double bp = static_cast<double>(bm) * bm;
+            dotPow += kp * bp;
+            kPowSq += kp * kp;
+            bPowSq += bp * bp;
         }
 
+        auto interpBin = [&](const std::vector<float>& spec, int bin) -> float {
+            const float a = spec[juce::jmax(1, bin - 1)];
+            const float b = spec[bin];
+            const float c = spec[juce::jmin(kFftSize / 2 - 1, bin + 1)];
+            const float den = a - 2.0f * b + c;
+            const float delta = std::abs(den) > 1e-12f ? juce::jlimit(-0.5f, 0.5f, 0.5f * (a - c) / den) : 0.0f;
+            return (static_cast<float>(bin) + delta) * hzPerBin;
+        };
+
         res.valid = true;
-        res.kickFundamentalHz = juce::jlimit(32.0f, 160.0f, kBin * hzPerBin);
-        res.bassFundamentalHz = juce::jlimit(28.0f, 160.0f, bBin * hzPerBin);
-        res.conflictHz = juce::jlimit(35.0f, 190.0f, cBin * hzPerBin);
-        res.overlapSeverity = juce::jlimit(0.12f, 0.96f,
-            static_cast<float>((2.0 * overlapSum) / std::max(1e-6, totalSum) * 1.45));
+        res.kickFundamentalHz = juce::jlimit(32.0f, 160.0f, interpBin(kFft, kBin));
+        res.bassFundamentalHz = juce::jlimit(28.0f, 160.0f, interpBin(bFft, bBin));
+        res.conflictHz = juce::jlimit(35.0f, 190.0f, static_cast<float>(cBin) * hzPerBin);
+        const double cosMag = (kMagSq > 1e-12 && bMagSq > 1e-12) ? dotMag / std::sqrt(kMagSq * bMagSq) : 0.0;
+        const double cosPow = (kPowSq > 1e-18 && bPowSq > 1e-18) ? dotPow / std::sqrt(kPowSq * bPowSq) : 0.0;
+        res.overlapSeverity = juce::jlimit(0.12f, 0.96f, static_cast<float>(0.6 * cosMag + 0.4 * cosPow));
+
+        // Time-domain cross-correlation around loudest kick onset (delay Bass to align with Kick)
+        const int searchLen = juce::jmin(kFftSize, static_cast<int>(sr * 0.5));
+        int peakIdx = 0;
+        float peakAbs = 0.0f;
+        for (int i = 0; i < searchLen; ++i) {
+            const float v = std::abs(kTemp[i] - kMean);
+            if (v > peakAbs) { peakAbs = v; peakIdx = i; }
+        }
+        const int winStart = juce::jmax(0, peakIdx - static_cast<int>(sr * 0.005));
+        const int winLen = juce::jmin(static_cast<int>(sr * 0.08), searchLen - winStart);
+        auto corrAt = [&](int shift) -> float {
+            double sK = 0.0, sB = 0.0;
+            int cnt = 0;
+            for (int i = 0; i < winLen; ++i) {
+                const int bIdx = winStart + i - shift;
+                if (bIdx < 0 || bIdx >= searchLen) continue;
+                sK += kTemp[winStart + i];
+                sB += bTemp[bIdx];
+                ++cnt;
+            }
+            if (cnt < 64) return 0.0f;
+            const double mK = sK / cnt, mB = sB / cnt;
+            double num = 0.0, dK = 0.0, dB = 0.0;
+            for (int i = 0; i < winLen; ++i) {
+                const int bIdx = winStart + i - shift;
+                if (bIdx < 0 || bIdx >= searchLen) continue;
+                const double kv = kTemp[winStart + i] - mK;
+                const double bv = bTemp[bIdx] - mB;
+                num += kv * bv;
+                dK += kv * kv;
+                dB += bv * bv;
+            }
+            const double den = std::sqrt(dK * dB);
+            return den > 1e-8 ? static_cast<float>(num / den) : 0.0f;
+        };
+        if (winLen >= 128) {
+            const float c0 = corrAt(0);
+            res.phaseCorrelation = c0;
+            float bestAbs = std::abs(c0);
+            float bestSigned = c0;
+            int bestShift = 0;
+            const int maxShift = static_cast<int>(sr * 0.02);
+            for (int s = 0; s <= maxShift; ++s) {
+                const float c = corrAt(s);
+                if (std::abs(c) > bestAbs) { bestAbs = std::abs(c); bestSigned = c; bestShift = s; }
+            }
+            if (bestAbs >= 0.42f && (bestAbs - std::abs(c0)) >= 0.06f) {
+                res.recommendedDelayMs = static_cast<float>(bestShift) * 1000.0f / static_cast<float>(sr);
+                res.recommendedPolarityInvert = (bestSigned < -0.08f);
+            } else {
+                res.recommendedDelayMs = 0.0f;
+                res.recommendedPolarityInvert = (c0 < -0.18f);
+            }
+        }
 
         const float proximity = juce::jlimit(0.0f, 1.0f, 1.0f - std::abs(res.kickFundamentalHz - res.bassFundamentalHz) / 45.0f);
         res.recommendedDuckAmount = juce::jlimit(20.0f, 74.0f, 26.0f + res.overlapSeverity * 32.0f + proximity * 14.0f);
@@ -110,8 +203,7 @@ public:
 private:
     double sr = 48000.0;
     juce::dsp::FFT fft { kFftOrder };
-    std::array<float, kFftSize> kickRing {};
-    std::array<float, kFftSize> bassRing {};
+    std::vector<float> kickRing, bassRing, kFft, bFft, kTemp, bTemp;
     std::atomic<int> writePos { 0 };
 };
 
