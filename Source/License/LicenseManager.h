@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include <functional>
+#include <memory>
+#include <thread>
 #include "LicenseClient.h"
 #include "LicenseStorage.h"
 

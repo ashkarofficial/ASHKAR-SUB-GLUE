@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include <functional>
 #include "../License/HardwareId.h"
 #include "../License/LicenseConfig.h"
 #include "../License/LicenseManager.h"

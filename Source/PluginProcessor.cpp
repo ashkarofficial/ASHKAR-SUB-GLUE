@@ -328,4 +328,6 @@ void AshkarSubGlueProcessor::setStateInformation(const void* data, int sizeInByt
     }
 }
 
+juce::AudioProcessorEditor* AshkarSubGlueProcessor::createEditor() { return new AshkarSubGlueEditor(*this); }
+
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AshkarSubGlueProcessor(); }

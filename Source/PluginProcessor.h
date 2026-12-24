@@ -1,5 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
+#include <array>
+#include <atomic>
 #include "DSP/KickDetector.h"
 #include "DSP/SidechainDucker.h"
 #include "DSP/DynamicFrequencyDucker.h"

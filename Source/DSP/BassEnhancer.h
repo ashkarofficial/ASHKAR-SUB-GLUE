@@ -3,6 +3,7 @@
 #include "FastBiquad.h"
 #include <array>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 namespace ashkar::dsp {
