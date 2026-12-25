@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASHKAR LICENSE CENTER — Commercial Licensing & Multi-Product Console</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="shell">
+    <header class="topbar">
+      <div class="brand-row">
+        <span class="brand-pill">ASHKAR LICENSE CENTER</span>
+        <span class="sub-badge">ZERO-COST D1 + WORKERS</span>
+      </div>
+      <div id="header-actions" class="header-actions hidden">
+        <span id="admin-badge" class="admin-badge"></span>
+        <button id="btn-logout" class="btn btn-secondary" type="button">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- AUTH SCREEN (Bootstrap or Login) -->
+    <section id="auth-view" class="auth-wrap">
+      <div class="card auth-card">
+        <h1 id="auth-title">Administrator Sign In</h1>
+        <p id="auth-subtitle" class="muted">Authorized ASHKAR Audio administrators only.</p>
+
+        <div class="field">
+          <label for="api-base">Licensing API Base URL (blank = same origin)</label>
+          <input id="api-base" type="url" placeholder="https://ashkar-license-center.your-name.workers.dev" />
+        </div>
+
+        <form id="bootstrap-form" class="hidden">
+          <div class="field">
+            <label for="boot-user">Admin Username</label>
+            <input id="boot-user" type="text" required minlength="3" placeholder="ashkaradmin" />
+          </div>
+          <div class="field">
+            <label for="boot-email">Admin Email</label>
+            <input id="boot-email" type="email" required placeholder="admin@yourdomain.com" />
+          </div>
+          <div class="field">
+            <label for="boot-pass">Strong Password (min 10 chars)</label>
+            <input id="boot-pass" type="password" required minlength="10" />
+          </div>
+          <div class="field">
+            <label for="boot-secret">Bootstrap Secret (if set in Worker secrets)</label>
+            <input id="boot-secret" type="password" placeholder="Optional if unset" />
+          </div>
+          <label class="checkbox-row">
+            <input id="boot-totp" type="checkbox" />
+            <span>Generate TOTP 2FA secret on setup</span>
+          </label>
+          <button class="btn btn-primary full" type="submit">Create First Administrator</button>
+        </form>
+
+        <form id="login-form" class="hidden">
+          <div class="field">
+            <label for="login-id">Username or Email</label>
+            <input id="login-id" type="text" required />
+          </div>
+          <div class="field">
+            <label for="login-pass">Password</label>
+            <input id="login-pass" type="password" required />
+          </div>
+          <div class="field">
+            <label for="login-totp">6-Digit 2FA Code (if TOTP enabled)</label>
+            <input id="login-totp" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" />
+          </div>
+          <button class="btn btn-primary full" type="submit">Sign In</button>
+        </form>
+
+        <div id="auth-message" class="notice hidden"></div>
+      </div>
+    </section>
+
+    <!-- MAIN ADMIN DASHBOARD -->
+    <main id="dashboard-view" class="hidden">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview" type="button">Overview</button>
+        <button class="tab" data-tab="manual-sale" type="button">Manual Sale / Generate</button>
+        <button class="tab" data-tab="products" type="button">Products</button>
+        <button class="tab" data-tab="customers" type="button">Customers</button>
+        <button class="tab" data-tab="licenses" type="button">Licenses</button>
+        <button class="tab" data-tab="transfers" type="button">Device Transfers</button>
+        <button class="tab" data-tab="security" type="button">Audit, Backup &amp; 2FA</button>
+      </nav>
+
+      <div id="global-toast" class="notice hidden"></div>
+
+      <!-- 1. OVERVIEW -->
+      <section id="tab-overview" class="tab-panel">
+        <div id="kpi-grid" class="kpi-grid"></div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>Product Sales &amp; Activations</h2>
+              <button id="btn-refresh-overview" class="btn btn-secondary" type="button">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table id="product-sales-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Product</th>
+                    <th>Version</th>
+                    <th>Status</th>
+                    <th>Licenses</th>
+                    <th>Activated</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Cloudflare Free-Tier Guardrails</h2>
+            </div>
+            <ul class="limits-list" id="free-tier-list"></ul>
+            <p class="muted small">
+              Note: Free tier does not auto-bill on spikes; requests return errors at daily UTC midnight reset unless manually upgraded. Monitor real-time usage in Cloudflare Dashboard &rarr; Workers &amp; Pages / D1.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. MANUAL SALE -->
+      <section id="tab-manual-sale" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <h2>Generate Manual Sale License</h2>
+            <p class="muted">Issue a perpetual or timed license directly after manual UPI / bank / direct payment.</p>
+            <form id="manual-license-form">
+              <div class="field">
+                <label for="ml-product">Select Product</label>
+                <select id="ml-product" required></select>
+              </div>
+              <div class="field">
+                <label for="ml-email">Customer Email</label>
+                <input id="ml-email" type="email" required placeholder="customer@example.com" />
+              </div>
+              <div class="field">
+                <label for="ml-name">Customer Name (Optional)</label>
+                <input id="ml-name" type="text" placeholder="Producer Name" />
+              </div>
+              <div class="field">
+                <label for="ml-order">Order / UPI Reference (Optional)</label>
+                <input id="ml-order" type="text" placeholder="UPI-2026-0001" />
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="ml-type">License Type</label>
+                  <select id="ml-type">
+                    <option value="perpetual">Perpetual</option>
+                    <option value="timed">Timed</option>
+                    <option value="subscription">Subscription</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ml-devices">Device Limit</label>
+                  <input id="ml-devices" type="number" min="1" max="10" value="1" />
+                </div>
+              </div>
+              <button class="btn btn-primary full" type="submit">Generate License Key</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Generated License Delivery</h2>
+            <p class="muted">Keys are hashed in D1. Copy and deliver this key immediately—plaintext keys cannot be retrieved later.</p>
+            <div id="generated-key-box" class="key-result hidden">
+              <div class="key-label">Product: <strong id="gen-prod"></strong></div>
+              <div class="key-label">Customer: <strong id="gen-email"></strong></div>
+              <div class="key-display" id="gen-key-text"></div>
+              <div class="btn-row">
+                <button id="btn-copy-key" class="btn btn-teal" type="button">Copy License Key</button>
+                <button id="btn-copy-delivery" class="btn btn-secondary" type="button">Copy Full Customer Message</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. PRODUCTS -->
+      <section id="tab-products" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <h2>Add Future Product / Pack</h2>
+            <form id="add-product-form">
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="p-num">Product Number</label>
+                  <input id="p-num" type="text" required placeholder="004" />
+                </div>
+                <div class="field">
+                  <label for="p-id">Product ID</label>
+                  <input id="p-id" type="text" required placeholder="ASHKAR_SATURATOR" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="p-name">Product Name</label>
+                <input id="p-name" type="text" required placeholder="ASHKAR TAPE WARMTH" />
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="p-type">Product Category</label>
+                  <select id="p-type">
+                    <option value="vst3">VST3 Plugin</option>
+                    <option value="audio_software">Audio Software</option>
+                    <option value="bundle">Plugin Bundle</option>
+                    <option value="preset_pack">Preset Pack</option>
+                    <option value="sample_pack">Sample Pack</option>
+                    <option value="digital_product">Other Digital Product</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="p-ver">Version</label>
+                  <input id="p-ver" type="text" value="1.0.0" required />
+                </div>
+              </div>
+              <div class="field">
+                <label for="p-url">Installer / Download URL</label>
+                <input id="p-url" type="url" placeholder="https://downloads.yourdomain.com/..." />
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label for="p-limit">Activation Limit</label>
+                  <input id="p-limit" type="number" min="1" value="1" />
+                </div>
+                <div class="field">
+                  <label for="p-ltype">Default License Type</label>
+                  <select id="p-ltype">
+                    <option value="perpetual">Perpetual</option>
+                    <option value="timed">Timed</option>
+                    <option value="subscription">Subscription</option>
+                  </select>
+                </div>
+              </div>
+              <label class="checkbox-row">
+                <input id="p-hwid" type="checkbox" checked />
+                <span>Requires Hardware Activation (uncheck for preset/sample packs)</span>
+              </label>
+              <button class="btn btn-primary full" type="submit">Register Product</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Registered Products</h2>
+              <button id="btn-refresh-products" class="btn btn-secondary" type="button">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table id="products-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Product ID</th>
+                    <th>Name</th>
+                    <th>Version</th>
+                    <th>Limit</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. CUSTOMERS -->
+      <section id="tab-customers" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>Customer Directory</h2>
+            <div class="search-row">
+              <input id="cust-search" type="search" placeholder="Search email or name..." />
+              <button id="btn-cust-search" class="btn btn-secondary" type="button">Search</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="customers-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Email</th>
+                  <th>Name</th>
+                  <th>Licenses</th>
+                  <th>Orders</th>
+                  <th>Created</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="customer-detail-card" class="card hidden">
+          <div class="card-header">
+            <h2 id="cust-detail-title">Customer History</h2>
+            <button id="btn-close-cust-detail" class="btn btn-secondary" type="button">Close</button>
+          </div>
+          <div id="cust-detail-body"></div>
+        </div>
+      </section>
+
+      <!-- 5. LICENSES -->
+      <section id="tab-licenses" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>License Registry &amp; Device Authorizations</h2>
+            <div class="search-row">
+              <input id="lic-search" type="search" placeholder="Search email, order ref, last4..." />
+              <button id="btn-lic-search" class="btn btn-secondary" type="button">Search</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="licenses-table">
+              <thead>
+                <tr>
+                  <th>Key</th>
+                  <th>Product</th>
+                  <th>Customer Email</th>
+                  <th>Order</th>
+                  <th>Status</th>
+                  <th>Activation</th>
+                  <th>Device ID</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="lic-history-card" class="card hidden">
+          <div class="card-header">
+            <h2 id="lic-history-title">Activation History</h2>
+            <button id="btn-close-lic-history" class="btn btn-secondary" type="button">Close</button>
+          </div>
+          <div id="lic-history-body"></div>
+        </div>
+      </section>
+
+      <!-- 6. TRANSFERS -->
+      <section id="tab-transfers" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>Hardware Transfer Requests</h2>
+            <button id="btn-refresh-transfers" class="btn btn-secondary" type="button">Refresh</button>
+          </div>
+          <p class="muted small">
+            Approving clears the old computer's binding so the customer can activate on their new computer. Note: Permanently offline tokens already stored on an unreachable PC cannot be remotely erased without network contact.
+          </p>
+          <div class="table-wrap">
+            <table id="transfers-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Customer</th>
+                  <th>Product</th>
+                  <th>Old Device</th>
+                  <th>New Device</th>
+                  <th>Reason</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. SECURITY, AUDIT & BACKUPS -->
+      <section id="tab-security" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <h2>Two-Factor Authentication (TOTP)</h2>
+            <p class="muted">Optional free 2FA using any authenticator app.</p>
+            <button id="btn-setup-totp" class="btn btn-teal" type="button">Generate New TOTP Secret</button>
+            <div id="totp-setup-box" class="hidden notice">
+              <div>Secret: <strong id="totp-secret-val"></strong></div>
+              <div class="small" id="totp-uri-val"></div>
+              <div class="field" style="margin-top:8px;">
+                <label for="totp-verify-code">Enter 6-digit code to enable</label>
+                <input id="totp-verify-code" type="text" maxlength="6" placeholder="123456" />
+              </div>
+              <button id="btn-enable-totp" class="btn btn-primary" type="button">Verify &amp; Enable 2FA</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Database Backups &amp; Log Retention</h2>
+            <p class="muted">Download a complete JSON snapshot of your D1 database without paid backup services.</p>
+            <div class="btn-row">
+              <button id="btn-export-backup" class="btn btn-primary" type="button">Export Full JSON Backup</button>
+              <button id="btn-prune-logs" class="btn btn-secondary" type="button">Prune Logs &gt; 90 Days</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <div class="card-header">
+            <h2>Recent Compact Audit Logs</h2>
+            <button id="btn-refresh-audit" class="btn btn-secondary" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table id="audit-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

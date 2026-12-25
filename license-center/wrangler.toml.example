@@ -1,0 +1,16 @@
+name = "ashkar-license-center"
+main = "src/worker.ts"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+# Serves the static Admin Dashboard at https://ashkar-license-center.<your-subdomain>.workers.dev/
+[assets]
+directory = "./dashboard"
+binding = "ASSETS"
+
+# Replace database_id after running: npx wrangler d1 create ashkar-license-center
+[[d1_databases]]
+binding = "DB"
+database_name = "ashkar-license-center"
+database_id = "YOUR_D1_DATABASE_ID_HERE"
+migrations_dir = "migrations"

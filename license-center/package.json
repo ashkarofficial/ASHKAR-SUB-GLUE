@@ -1,0 +1,10 @@
+{
+  "name": "ashkar-license-center",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "keygen": "node scripts/generate-keys.mjs",
+    "test": "bun test tests/licensing.test.ts"
+  }
+}
