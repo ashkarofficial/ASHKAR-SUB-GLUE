@@ -39,16 +39,35 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     void switchMode(bool toAutoMode);
+    bool isCurrentAutoMode() const noexcept { return currentAutoMode; }
     ashkar::dsp::AutoAnalysisResult runAutoAnalysisAndApply();
-    void triggerAutoPhaseAlign();
+    const ashkar::dsp::AutoAnalysisResult& getLastAnalysisResult() const noexcept { return lastAnalysisResult; }
+    bool hasAnalysisResult() const noexcept { return hasCompletedAnalysis; }
+
+    struct AlignUiResult { bool valid = false; float delayMs = 0.0f; bool invert = false; float correlation = 0.0f; };
+    AlignUiResult triggerAutoPhaseAlign();
+
+    bool loadFactoryPreset(const juce::String& presetId);
+    bool loadUserPreset(const juce::String& presetName);
+    void resetToFactoryDefault();
+
+    juce::String getActivePresetId() const { return activePresetId; }
+    juce::String getActivePresetName() const { return activePresetName; }
+    juce::String getActivePresetCategory() const { return activePresetCategory; }
 
     ashkar::license::LicenseManager& getLicenseManager() noexcept { return licenseManager; }
     ashkar::presets::PresetManager& getPresetManager() noexcept { return presetManager; }
+    ashkar::dsp::SignalAnalyzer& getSignalAnalyzer() noexcept { return signalAnalyzer; }
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> atomicGainReductionDb { 0.0f };
+    std::atomic<float> atomicDynEqReductionDb { 0.0f };
+    std::atomic<float> atomicDuckEnvelope { 0.0f };
     std::atomic<float> atomicPhaseCorrelation { 0.0f };
+    std::atomic<float> atomicInputDb { -60.0f };
+    std::atomic<float> atomicOutputDb { -60.0f };
     std::atomic<bool> atomicTriggerActive { false };
+    std::atomic<bool> atomicSignalPlaying { false };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -56,6 +75,11 @@ private:
     juce::ValueTree savedAutoState;
     juce::ValueTree savedManualState;
     bool currentAutoMode = true;
+    juce::String activePresetId { "sub-glue-punch-dynamic" };
+    juce::String activePresetName { "SUB-GLUE PUNCH - DYNAMIC" };
+    juce::String activePresetCategory { "GENERAL PURPOSE" };
+    ashkar::dsp::AutoAnalysisResult lastAnalysisResult;
+    bool hasCompletedAnalysis = false;
 
     std::array<std::array<float, 256>, 2> bypassDelayRing {};
     int bypassDelayWrite = 0;

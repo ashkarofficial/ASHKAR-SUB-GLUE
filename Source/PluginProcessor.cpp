@@ -9,6 +9,12 @@ AshkarSubGlueProcessor::AshkarSubGlueProcessor()
           .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "ASHKAR_SUB_GLUE_STATE", createParameterLayout()),
       presetManager(apvts) {
+    const auto& specs = presetManager.getFactorySpecs();
+    if (!specs.empty()) {
+        activePresetId = specs[0].id;
+        activePresetName = specs[0].name;
+        activePresetCategory = specs[0].category;
+    }
     savedAutoState = apvts.copyState();
     savedManualState = apvts.copyState();
 }
@@ -16,10 +22,10 @@ AshkarSubGlueProcessor::AshkarSubGlueProcessor()
 juce::AudioProcessorValueTreeState::ParameterLayout AshkarSubGlueProcessor::createParameterLayout() {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
     p.push_back(std::make_unique<juce::AudioParameterBool>("bypass", "Bypass", false));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("input_gain", "Input Gain", -15.0f, 12.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("output_gain", "Output Gain", -15.0f, 12.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("kick_level", "Kick Level", -18.0f, 12.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("bass_level", "Bass Level", -18.0f, 12.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("input_gain", "Input Gain", -12.0f, 12.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("output_gain", "Output Gain", -12.0f, 12.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("kick_level", "Kick Level", -12.0f, 6.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("bass_level", "Bass Level", -12.0f, 6.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterBool>("mono_output", "Mono Output", false));
 
     p.push_back(std::make_unique<juce::AudioParameterBool>("det_enabled", "Detection On", true));
@@ -116,10 +122,64 @@ void AshkarSubGlueProcessor::switchMode(bool toAutoMode) {
         p->setValueNotifyingHost(toAutoMode ? 0.0f : 1.0f);
 }
 
+bool AshkarSubGlueProcessor::loadFactoryPreset(const juce::String& presetId) {
+    if (!presetManager.applyFactoryPreset(presetId)) return false;
+    for (const auto& spec : presetManager.getFactorySpecs()) {
+        if (presetId == spec.id) {
+            activePresetId = spec.id;
+            activePresetName = spec.name;
+            activePresetCategory = spec.category;
+            break;
+        }
+    }
+    return true;
+}
+
+bool AshkarSubGlueProcessor::loadUserPreset(const juce::String& presetName) {
+    juce::String cat;
+    if (!presetManager.loadUserPreset(presetName, &cat)) return false;
+    activePresetId = "user:" + presetName;
+    activePresetName = presetName;
+    activePresetCategory = cat.isNotEmpty() ? cat : "USER";
+    currentAutoMode = (*apvts.getRawParameterValue("det_mode") < 0.5f);
+    return true;
+}
+
+void AshkarSubGlueProcessor::resetToFactoryDefault() {
+    const auto& specs = presetManager.getFactorySpecs();
+    if (!specs.empty()) loadFactoryPreset(specs[0].id);
+    auto setP = [this](const char* id, float val) {
+        if (auto* param = apvts.getParameter(id))
+            param->setValueNotifyingHost(param->convertTo0to1(val));
+    };
+    setP("bypass", 0.0f);
+    setP("input_gain", 0.0f);
+    setP("output_gain", 0.0f);
+    setP("kick_level", 0.0f);
+    setP("bass_level", 0.0f);
+    setP("mono_output", 0.0f);
+    setP("det_enabled", 1.0f);
+    setP("duck_enabled", 1.0f);
+    setP("dyneq_enabled", 1.0f);
+    setP("phase_enabled", 1.0f);
+    setP("glue_enabled", 1.0f);
+    setP("phase_delay_ms", 0.0f);
+    setP("phase_invert", 0.0f);
+    setP("phase_auto", 1.0f);
+    setP("mono_sub", 1.0f);
+    setP("sc_hpf", 35.0f);
+    setP("sc_lpf", 240.0f);
+    setP("sensitivity", 62.0f);
+    setP("threshold_db", -20.0f);
+    setP("sc_solo", 0.0f);
+}
+
 ashkar::dsp::AutoAnalysisResult AshkarSubGlueProcessor::runAutoAnalysisAndApply() {
     auto res = signalAnalyzer.analyzeSnapshot();
     if (!res.valid) return res;
 
+    lastAnalysisResult = res;
+    hasCompletedAnalysis = true;
     switchMode(true);
     auto setParam = [this](const juce::String& id, float raw) {
         if (auto* param = apvts.getParameter(id))
@@ -148,29 +208,57 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     const int numSamples = mainBus.getNumSamples();
     const int pdcDelay = bassEnhancer.getLatencySamples();
 
-    // Maintain constant PDC latency during commercial activation lock or plugin bypass
-    if (!licenseManager.isLicensed() || *apvts.getRawParameterValue("bypass") > 0.5f) {
+    float inPeak = 0.0f;
+    for (int c = 0; c < numCh; ++c) {
         for (int i = 0; i < numSamples; ++i) {
-            for (int c = 0; c < numCh; ++c) {
-                const float raw = mainBus.getSample(c, i);
-                bypassDelayRing[c][bypassDelayWrite] = std::isfinite(raw) ? raw : 0.0f;
-                const int rIdx = (bypassDelayWrite - pdcDelay + 256) % 256;
-                mainBus.setSample(c, i, bypassDelayRing[c][rIdx]);
-            }
-            bypassDelayWrite = (bypassDelayWrite + 1) % 256;
+            const float v = std::abs(mainBus.getSample(c, i));
+            if (std::isfinite(v) && v > inPeak) inPeak = v;
         }
-        atomicGainReductionDb.store(0.0f);
-        atomicTriggerActive.store(false);
-        return;
     }
+    const float inDb = juce::jlimit(-60.0f, 6.0f, juce::Decibels::gainToDecibels(inPeak + 1e-6f));
+    const float prevIn = atomicInputDb.load(std::memory_order_relaxed);
+    atomicInputDb.store(inDb > prevIn ? inDb : (0.85f * prevIn + 0.15f * inDb), std::memory_order_relaxed);
+    atomicSignalPlaying.store(inPeak > 1e-4f, std::memory_order_relaxed);
 
-    // Strict External Sidechain routing: when Ext Sidechain selected, NEVER fabricate Kick trigger from Bass!
     const auto* scBusPtr = getBus(true, 1);
     const bool scBusEnabled = (scBusPtr != nullptr) && scBusPtr->isEnabled() && (scBus.getNumChannels() > 0);
     const bool extScSelected = *apvts.getRawParameterValue("det_source") > 0.5f;
     const bool useExtSc = extScSelected && scBusEnabled;
     const float scGainScale = juce::Decibels::decibelsToGain(static_cast<float>(*apvts.getRawParameterValue("kick_level")));
     const float bassGainScale = juce::Decibels::decibelsToGain(static_cast<float>(*apvts.getRawParameterValue("bass_level")));
+
+    // Maintain constant PDC latency during commercial activation lock or plugin bypass
+    if (!licenseManager.isLicensed() || *apvts.getRawParameterValue("bypass") > 0.5f) {
+        for (int i = 0; i < numSamples; ++i) {
+            float bMono = 0.0f;
+            float kMono = 0.0f;
+            if (extScSelected && useExtSc) {
+                for (int c = 0; c < scBus.getNumChannels(); ++c) {
+                    const float scSample = scBus.getSample(c, i);
+                    kMono += std::isfinite(scSample) ? scSample : 0.0f;
+                }
+                kMono = (kMono / static_cast<float>(scBus.getNumChannels())) * scGainScale;
+            }
+            for (int c = 0; c < numCh; ++c) {
+                const float raw = mainBus.getSample(c, i);
+                const float safeRaw = std::isfinite(raw) ? raw : 0.0f;
+                bypassDelayRing[c][bypassDelayWrite] = safeRaw;
+                const int rIdx = (bypassDelayWrite - pdcDelay + 256) % 256;
+                mainBus.setSample(c, i, bypassDelayRing[c][rIdx]);
+                bMono += safeRaw;
+            }
+            bMono /= static_cast<float>(juce::jmax(1, numCh));
+            if (!extScSelected) kMono = bMono;
+            signalAnalyzer.pushSamples(kMono, bMono);
+            bypassDelayWrite = (bypassDelayWrite + 1) % 256;
+        }
+        atomicOutputDb.store(atomicInputDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        atomicGainReductionDb.store(0.0f, std::memory_order_relaxed);
+        atomicDynEqReductionDb.store(0.0f, std::memory_order_relaxed);
+        atomicDuckEnvelope.store(0.0f, std::memory_order_relaxed);
+        atomicTriggerActive.store(false, std::memory_order_relaxed);
+        return;
+    }
 
     inputGainSmooth.setTargetValue(juce::Decibels::decibelsToGain(static_cast<float>(*apvts.getRawParameterValue("input_gain"))));
     outputGainSmooth.setTargetValue(juce::Decibels::decibelsToGain(static_cast<float>(*apvts.getRawParameterValue("output_gain"))));
@@ -222,7 +310,6 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
                 }
                 trigIn = (trigIn / static_cast<float>(scBus.getNumChannels())) * scGainScale;
             }
-            // If Ext Sidechain selected without a connected bus, trigIn safely stays 0.0f (no false trigger from Bass)
         } else {
             for (int c = 0; c < numCh; ++c) {
                 const float mSample = mainBus.getSample(c, i);
@@ -236,7 +323,6 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             duckEn, kickDetector.isTriggerActive(), kickDetector.getDetectedLevel(),
             duckAmt, atkMs, relMs, aggr, curve);
 
-        // Zero-allocation coefficient update (throttled & guarded by threshold delta inside DynamicFrequencyDucker)
         if ((i & 15) == 0) {
             dynamicEq.updateDynamicBand(dynFocus, dynQ, sidechainDucker.getEnvelopeNorm() * dynDepth * dynScale);
         }
@@ -290,18 +376,34 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         }
     }
 
-    atomicGainReductionDb.store(sidechainDucker.getGainReductionDb());
-    atomicPhaseCorrelation.store(phaseAligner.getCorrelation());
-    atomicTriggerActive.store(kickDetector.isTriggerActive());
+    float outPeak = 0.0f;
+    for (int c = 0; c < numCh; ++c) {
+        for (int i = 0; i < numSamples; ++i) {
+            const float v = std::abs(mainBus.getSample(c, i));
+            if (std::isfinite(v) && v > outPeak) outPeak = v;
+        }
+    }
+    const float outDb = juce::jlimit(-60.0f, 6.0f, juce::Decibels::gainToDecibels(outPeak + 1e-6f));
+    const float prevOut = atomicOutputDb.load(std::memory_order_relaxed);
+    atomicOutputDb.store(outDb > prevOut ? outDb : (0.85f * prevOut + 0.15f * outDb), std::memory_order_relaxed);
+
+    atomicGainReductionDb.store(sidechainDucker.getGainReductionDb(), std::memory_order_relaxed);
+    atomicDynEqReductionDb.store(dynEn ? dynamicEq.getLastCutDb() : 0.0f, std::memory_order_relaxed);
+    atomicDuckEnvelope.store(sidechainDucker.getEnvelopeNorm(), std::memory_order_relaxed);
+    atomicPhaseCorrelation.store(phaseAligner.getCorrelation(), std::memory_order_relaxed);
+    atomicTriggerActive.store(kickDetector.isTriggerActive(), std::memory_order_relaxed);
 }
 
-void AshkarSubGlueProcessor::triggerAutoPhaseAlign() {
+AshkarSubGlueProcessor::AlignUiResult AshkarSubGlueProcessor::triggerAutoPhaseAlign() {
     const auto res = phaseAligner.computeAutoAlign();
-    if (!res.valid) return;
+    if (!res.valid) return {};
     if (auto* pDelay = apvts.getParameter("phase_delay_ms"))
         pDelay->setValueNotifyingHost(pDelay->convertTo0to1(res.delayMs));
     if (auto* pInv = apvts.getParameter("phase_invert"))
         pInv->setValueNotifyingHost(res.invertPolarity ? 1.0f : 0.0f);
+    if (auto* pAuto = apvts.getParameter("phase_auto"))
+        pAuto->setValueNotifyingHost(1.0f);
+    return { true, res.delayMs, res.invertPolarity, res.bestCorrelation };
 }
 
 void AshkarSubGlueProcessor::getStateInformation(juce::MemoryBlock& destData) {
@@ -310,6 +412,9 @@ void AshkarSubGlueProcessor::getStateInformation(juce::MemoryBlock& destData) {
 
     juce::ValueTree wrapper("ASHKAR_SUB_GLUE_SESSION");
     wrapper.setProperty("activeMode", currentAutoMode ? "auto" : "manual", nullptr);
+    wrapper.setProperty("activePresetId", activePresetId, nullptr);
+    wrapper.setProperty("activePresetName", activePresetName, nullptr);
+    wrapper.setProperty("activePresetCategory", activePresetCategory, nullptr);
     wrapper.addChild(savedAutoState.createCopy(), -1, nullptr);
     wrapper.addChild(savedManualState.createCopy(), -1, nullptr);
     std::unique_ptr<juce::XmlElement> xml(wrapper.createXml());
@@ -323,6 +428,9 @@ void AshkarSubGlueProcessor::setStateInformation(const void* data, int sizeInByt
             savedAutoState = tree.getChild(0).createCopy();
             savedManualState = tree.getChild(1).createCopy();
             currentAutoMode = tree.getProperty("activeMode", "auto").toString() == "auto";
+            activePresetId = tree.getProperty("activePresetId", activePresetId).toString();
+            activePresetName = tree.getProperty("activePresetName", activePresetName).toString();
+            activePresetCategory = tree.getProperty("activePresetCategory", activePresetCategory).toString();
             apvts.replaceState(currentAutoMode ? savedAutoState : savedManualState);
         }
     }
