@@ -8,7 +8,7 @@ namespace ashkar::dsp {
 class KickDetector {
 public:
     void prepare(double sampleRate, int /*maxBlockSize*/) {
-        sr = sampleRate;
+        sr = juce::jmax(8000.0, sampleRate);
         lastHpfHz = -1.0f;
         lastLpfHz = -1.0f;
         updateFilters(35.0f, 240.0f);

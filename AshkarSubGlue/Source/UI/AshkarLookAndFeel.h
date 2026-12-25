@@ -25,15 +25,14 @@ public:
     }
 
     static juce::Font makeDisplayFont(float sizePx, bool bold = true) {
-        auto opts = juce::FontOptions(sizePx);
-        if (bold) opts = opts.withStyle("Bold");
-        return juce::Font(opts);
+        const float safeH = juce::jmax(6.0f, sizePx);
+        return juce::Font(juce::FontOptions(safeH, bold ? juce::Font::bold : juce::Font::plain));
     }
 
     static juce::Font makeMonoFont(float sizePx, bool bold = false) {
-        auto opts = juce::FontOptions(sizePx).withName(juce::Font::getDefaultMonospacedFontName());
-        if (bold) opts = opts.withStyle("Bold");
-        return juce::Font(opts);
+        const float safeH = juce::jmax(6.0f, sizePx);
+        return juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(),
+                                             safeH, bold ? juce::Font::bold : juce::Font::plain));
     }
 
     static void drawPanelSurface(juce::Graphics& g, juce::Rectangle<float> bounds, float radius) {

@@ -9,7 +9,7 @@ namespace ashkar::dsp {
 class DynamicFrequencyDucker {
 public:
     void prepare(double sampleRate, int /*maxBlockSize*/) {
-        sr = sampleRate;
+        sr = juce::jmax(8000.0, sampleRate);
         for (int ch = 0; ch < 2; ++ch) {
             lp1[ch].reset(); lp2[ch].reset();
             hp1[ch].reset(); hp2[ch].reset();
@@ -54,7 +54,7 @@ public:
     }
 
     float processSample(int ch, float sample, bool enabled) noexcept {
-        if (!enabled || (lastDynDb <= 0.001f)) return sample;
+        if (!enabled || (lastDynDb <= 0.001f) || ch < 0 || ch >= 2) return sample;
         const float low = lp2[ch].processSample(lp1[ch].processSample(sample));
         const float carvedLow = notchFilter[ch].processSample(low);
         const float harmonics = hp2[ch].processSample(hp1[ch].processSample(sample));

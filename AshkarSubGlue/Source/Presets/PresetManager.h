@@ -156,6 +156,7 @@ public:
         if (!target.isAChildOf(userDirectory) || !target.existsAsFile()) return false;
         if (auto xml = juce::XmlDocument::parse(target)) {
             auto tree = juce::ValueTree::fromXml(*xml);
+            if (!tree.isValid() || !tree.hasType(apvts.state.getType())) return false;
             if (outCategory != nullptr)
                 *outCategory = tree.getProperty("presetCategory", "USER").toString();
             apvts.replaceState(tree);

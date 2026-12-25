@@ -62,6 +62,7 @@ public:
     void paint(juce::Graphics& g) override {
         // Warm vintage cream background matching ASHKAR SUB-GLUE
         g.fillAll(juce::Colour(0xFFF3E6CA));
+        if (getWidth() < 200 || getHeight() < 200) return;
 
         // Top coral header bar
         g.setColour(juce::Colour(0xFFCF6352));
@@ -70,14 +71,15 @@ public:
         g.setColour(juce::Colour(0xFF5B8A82));
         g.fillRoundedRectangle(20.0f, 11.0f, 210.0f, 32.0f, 16.0f);
         g.setColour(juce::Colour(0xFFFAF3E3));
-        g.setFont(juce::Font(16.0f, juce::Font::bold));
+        g.setFont(juce::Font(juce::FontOptions(16.0f, juce::Font::bold)));
         g.drawText(ASHKAR_PRODUCT_NAME, 28, 11, 194, 32, juce::Justification::centred);
 
-        g.setFont(13.0f);
-        g.drawText("v" ASHKAR_PRODUCT_VERSION "  |  COMMERCIAL ACTIVATION", 246, 11, 340, 32, juce::Justification::centredLeft);
+        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::plain)));
+        g.drawText("v" ASHKAR_PRODUCT_VERSION "  |  COMMERCIAL ACTIVATION", 246, 11, juce::jmax(40, getWidth() - 260), 32, juce::Justification::centredLeft);
 
         // Central CRT-inspired card
         const auto card = getLocalBounds().reduced(70, 80);
+        if (card.isEmpty()) return;
         g.setColour(juce::Colour(0xFFFAF1DC));
         g.fillRoundedRectangle(card.toFloat(), 16.0f);
         g.setColour(juce::Colour(0xFF5D412C));
@@ -85,13 +87,14 @@ public:
 
         // Privacy notice & Device ID footer
         g.setColour(juce::Colour(0xFF5E4431));
-        g.setFont(11.5f);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::plain)));
         g.drawText("Device ID: " + ashkar::license::HardwareId::getShortDisplayId() +
                        "   |   Privacy: Only hashed hardware identifiers & activation status are verified. Works offline after activation.",
-                   card.getX() + 18, card.getBottom() - 34, card.getWidth() - 36, 24, juce::Justification::centred);
+                   card.getX() + 18, card.getBottom() - 34, juce::jmax(20, card.getWidth() - 36), 24, juce::Justification::centred);
     }
 
     void resized() override {
+        if (getWidth() < 240 || getHeight() < 260) return;
         auto card = getLocalBounds().reduced(96, 106);
         emailEditor.setBounds(card.removeFromTop(36));
         card.removeFromTop(14);
@@ -116,12 +119,14 @@ private:
     void handleActivate() {
         activateBtn.setEnabled(false);
         statusLabel.setText("Contacting ASHKAR LICENSE CENTER...", juce::dontSendNotification);
-        licenseManager.activateAsync(emailEditor.getText(), keyEditor.getText(), [this](bool ok, juce::String msg) {
-            activateBtn.setEnabled(true);
-            statusLabel.setColour(juce::Label::textColourId,
-                                  ok ? juce::Colour(0xFF2F6A64) : juce::Colour(0xFFB23B28));
-            statusLabel.setText(msg, juce::dontSendNotification);
-            if (ok && onActivatedCallback) onActivatedCallback();
+        juce::Component::SafePointer<ActivationComponent> safeSelf(this);
+        licenseManager.activateAsync(emailEditor.getText(), keyEditor.getText(), [safeSelf](bool ok, juce::String msg) {
+            if (!safeSelf) return;
+            safeSelf->activateBtn.setEnabled(true);
+            safeSelf->statusLabel.setColour(juce::Label::textColourId,
+                                            ok ? juce::Colour(0xFF2F6A64) : juce::Colour(0xFFB23B28));
+            safeSelf->statusLabel.setText(msg, juce::dontSendNotification);
+            if (ok && safeSelf->onActivatedCallback) safeSelf->onActivatedCallback();
         });
     }
 

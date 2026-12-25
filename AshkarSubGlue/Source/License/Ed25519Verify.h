@@ -411,6 +411,11 @@ inline void reduce(uint8_t* r) {
 
 inline bool verifyEd25519(const uint8_t* sig64, const uint8_t* msg, size_t msgLen, const uint8_t* pub32) {
     if (!sig64 || !pub32 || (!msg && msgLen > 0)) return false;
+    bool allZeroPub = true;
+    for (int i = 0; i < 32; ++i) {
+        if (pub32[i] != 0) { allZeroPub = false; break; }
+    }
+    if (allZeroPub) return false;
     if ((sig64[63] & 224) != 0) return false;
 
     detail::gf p[4], q[4];

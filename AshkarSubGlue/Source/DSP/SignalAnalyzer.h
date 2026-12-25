@@ -43,7 +43,7 @@ public:
     static constexpr int kFftSize = 1 << kFftOrder;
 
     void prepare(double sampleRate) {
-        sr = sampleRate;
+        sr = juce::jmax(8000.0, sampleRate);
         kickRing.assign(kFftSize, 0.0f);
         bassRing.assign(kFftSize, 0.0f);
         kFft.assign(kFftSize * 2, 0.0f);

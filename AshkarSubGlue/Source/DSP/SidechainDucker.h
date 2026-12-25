@@ -9,7 +9,7 @@ enum class DuckCurve { Linear = 0, Log, Exp, SCurve };
 class SidechainDucker {
 public:
     void prepare(double sampleRate) {
-        sr = sampleRate;
+        sr = juce::jmax(8000.0, sampleRate);
         envelope = 0.0f;
         currentGainReductionDb = 0.0f;
     }

@@ -12,7 +12,7 @@ public:
     static constexpr int kMaxDelaySamples = 4096;
 
     void prepare(double sampleRate) {
-        sr = sampleRate;
+        sr = juce::jmax(8000.0, sampleRate);
         delayLines[0].fill(0.0f);
         delayLines[1].fill(0.0f);
         kickHistory.fill(0.0f);
@@ -25,7 +25,7 @@ public:
     }
 
     float processBassSample(int ch, float sample, bool enabled, bool invertPolarity, float delayMs) noexcept {
-        if (!enabled) return sample;
+        if (!enabled || ch < 0 || ch >= 2) return sample;
         const float inPol = invertPolarity ? -sample : sample;
 
         delayLines[ch][writeIdx] = inPol;

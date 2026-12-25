@@ -65,8 +65,9 @@ void LabeledKnob::setEnabledState(bool shouldEnable) {
 
 void LabeledKnob::resized() {
     auto b = getLocalBounds();
+    if (b.getWidth() < 8 || b.getHeight() < 8) return;
     const bool compact = smallStyle || (b.getHeight() < 74);
-    const int lblH = compact ? 11 : 13;
+    const int lblH = juce::jmin(compact ? 11 : 13, b.getHeight());
     const int txtH = compact ? 12 : 14;
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, juce::jmax(44, b.getWidth() - 4), txtH);
     nameLabel.setFont(AshkarLookAndFeel::makeDisplayFont(compact ? 8.8f : 10.2f, true));
@@ -92,6 +93,7 @@ void DuckingCurveBox::updateState(float amtPct, float atkMs, float holdMs, float
 
 void DuckingCurveBox::paint(juce::Graphics& g) {
     const auto b = getLocalBounds().toFloat();
+    if (b.getWidth() < 20.0f || b.getHeight() < 12.0f) return;
     g.setColour(juce::Colour(0xD8261810));
     g.fillRoundedRectangle(b, 8.0f);
     g.setColour(juce::Colour(0x45FFFFFF));
@@ -573,6 +575,10 @@ void ModuleCard::setModuleActive(bool on) {
 
 void ModuleCard::resized() {
     auto b = getLocalBounds();
+    if (b.getWidth() < 16 || b.getHeight() < 16) {
+        bodyArea = {};
+        return;
+    }
     headerH = juce::jlimit(31, 40, static_cast<int>(static_cast<float>(b.getHeight()) * 0.21f));
     auto head = b.removeFromTop(headerH);
     powerBtn.setBounds(head.removeFromRight(42).reduced(4, 7));
@@ -745,6 +751,7 @@ void PresetBrowserOverlay::refreshList() {
     }
 
     // Category buttons
+    catContent.removeAllChildren();
     catButtons.clear();
     juce::Component::SafePointer<PresetBrowserOverlay> safeBrowser(this);
     auto addCatBtn = [this, safeBrowser](const juce::String& labelText, const juce::String& catKey) {
@@ -847,6 +854,7 @@ void PresetBrowserOverlay::refreshList() {
         }
 
         void resized() override {
+            if (getWidth() < 40 || getHeight() < 20) return;
             auto r = getLocalBounds().reduced(8, 12);
             if (entry.isUser) {
                 delBtn.setBounds(r.removeFromRight(40));
@@ -865,6 +873,7 @@ void PresetBrowserOverlay::refreshList() {
         juce::TextButton loadBtn { "LOAD" }, dupBtn { "DUP" }, delBtn { "DEL" };
     };
 
+    listContent.removeAllChildren();
     rowWidgets.clear();
     const juce::String q = searchEdit.getText().trim().toLowerCase();
     const juce::String activeId = processor.getActivePresetId();
@@ -928,7 +937,7 @@ void PresetBrowserOverlay::resized() {
         auto bar = modal.removeFromTop(38).reduced(8, 5);
         saveConfirmBtn.setBounds(bar.removeFromRight(68));
         bar.removeFromRight(6);
-        saveDescEdit.setBounds(bar.removeFromRight(bar.getWidth() / 3));
+        saveDescEdit.setBounds(bar.removeFromRight(juce::jmax(40, bar.getWidth() / 3)));
         bar.removeFromRight(6);
         saveCatBox.setBounds(bar.removeFromRight(160));
         bar.removeFromRight(6);
@@ -1275,6 +1284,10 @@ AshkarSubGlueEditor::AshkarSubGlueEditor(AshkarSubGlueProcessor& p)
 AshkarSubGlueEditor::~AshkarSubGlueEditor() {
     stopTimer();
     setLookAndFeel(nullptr);
+    removeAllChildren();
+    presetBrowserOverlay.reset();
+    licenseStatusOverlay.reset();
+    activationOverlay.reset();
 }
 
 void AshkarSubGlueEditor::applyScale(UiScale scale) {
@@ -1651,22 +1664,22 @@ void AshkarSubGlueEditor::resized() {
     }
 
     // 3. Central CRT Analyzer + Fader Metering
-    const int crtH = juce::roundToInt(static_cast<float>(body.getHeight()) * 0.34f);
+    const int crtH = juce::jmax(0, juce::roundToInt(static_cast<float>(body.getHeight()) * 0.34f));
     crtPanel->setBounds(body.removeFromTop(crtH));
     body.removeFromTop(gap);
 
     // 4. Modules Row 1 (A & B) + Row 2 (C, D, E)
-    const int row1H = static_cast<int>(static_cast<float>(body.getHeight() - gap) * 0.51f);
+    const int row1H = juce::jmax(0, static_cast<int>(static_cast<float>(juce::jmax(0, body.getHeight() - gap)) * 0.51f));
     auto row1 = body.removeFromTop(row1H);
     body.removeFromTop(gap);
     auto row2 = body;
 
-    const int halfW = (row1.getWidth() - gap) / 2;
+    const int halfW = juce::jmax(0, (row1.getWidth() - gap) / 2);
     modA->setBounds(row1.removeFromLeft(halfW));
     row1.removeFromLeft(gap);
     modB->setBounds(row1);
 
-    const int thirdW = (row2.getWidth() - gap * 2) / 3;
+    const int thirdW = juce::jmax(0, (row2.getWidth() - gap * 2) / 3);
     modC->setBounds(row2.removeFromLeft(thirdW));
     row2.removeFromLeft(gap);
     modD->setBounds(row2.removeFromLeft(thirdW));
@@ -1691,10 +1704,10 @@ void AshkarSubGlueEditor::resized() {
         trigBandRect = aBody.removeFromBottom(juce::roundToInt(24.0f * sc));
         scSoloBtn.setBounds(trigBandRect.getRight() - juce::roundToInt(122.0f * sc),
                             trigBandRect.getY() + 3, juce::roundToInt(122.0f * sc),
-                            trigBandRect.getHeight() - 4);
+                            juce::jmax(1, trigBandRect.getHeight() - 4));
 
         auto knobs = aBody.reduced(0, 2);
-        const int kw = knobs.getWidth() / 4;
+        const int kw = juce::jmax(0, knobs.getWidth() / 4);
         sensKnob->setBounds(knobs.removeFromLeft(kw));
         threshKnob->setBounds(knobs.removeFromLeft(kw));
         scHpfKnob->setBounds(knobs.removeFromLeft(kw));
@@ -1712,15 +1725,15 @@ void AshkarSubGlueEditor::resized() {
         const int cw = juce::roundToInt(45.0f * sc);
         curveSBtn.setBounds(topPills.removeFromRight(cw + 8));
         topPills.removeFromRight(2);
-        curveExpBtn.setBounds(topPills.removeFromRight(cw - 8));
+        curveExpBtn.setBounds(topPills.removeFromRight(juce::jmax(20, cw - 8)));
         topPills.removeFromRight(2);
-        curveLogBtn.setBounds(topPills.removeFromRight(cw - 8));
+        curveLogBtn.setBounds(topPills.removeFromRight(juce::jmax(20, cw - 8)));
         topPills.removeFromRight(2);
         curveLinBtn.setBounds(topPills.removeFromRight(cw));
 
         duckCurveBox.setBounds(bBody.removeFromBottom(juce::roundToInt(29.0f * sc)));
         auto knobs = bBody.reduced(0, 2);
-        const int kw = knobs.getWidth() / 4;
+        const int kw = juce::jmax(0, knobs.getWidth() / 4);
         duckAmtKnob->setBounds(knobs.removeFromLeft(kw));
         duckAtkKnob->setBounds(knobs.removeFromLeft(kw));
         duckHoldKnob->setBounds(knobs.removeFromLeft(kw));
@@ -1730,9 +1743,9 @@ void AshkarSubGlueEditor::resized() {
     // Layout Controls inside Module C (2x2)
     {
         auto cBody = modC->getBodyBounds().translated(modC->getX(), modC->getY());
-        const int rowH = cBody.getHeight() / 2;
+        const int rowH = juce::jmax(0, cBody.getHeight() / 2);
         auto rTop = cBody.removeFromTop(rowH);
-        const int kw = rTop.getWidth() / 2;
+        const int kw = juce::jmax(0, rTop.getWidth() / 2);
         dynFocusKnob->setBounds(rTop.removeFromLeft(kw));
         dynDepthKnob->setBounds(rTop);
         dynQKnob->setBounds(cBody.removeFromLeft(kw));
@@ -1748,7 +1761,7 @@ void AshkarSubGlueEditor::resized() {
         autoAlignBtn.setBounds(topBar);
 
         dBody.removeFromTop(4);
-        auto leftK = dBody.removeFromLeft(dBody.getWidth() / 2);
+        auto leftK = dBody.removeFromLeft(juce::jmax(0, dBody.getWidth() / 2));
         phaseDelayKnob->setBounds(leftK.withSizeKeepingCentre(juce::jmin(leftK.getWidth(), juce::roundToInt(106.0f * sc)),
                                                               juce::jmin(leftK.getHeight(), juce::roundToInt(98.0f * sc))));
 
@@ -1764,9 +1777,9 @@ void AshkarSubGlueEditor::resized() {
     // Layout Controls inside Module E (3x2)
     {
         auto eBody = modE->getBodyBounds().translated(modE->getX(), modE->getY());
-        const int rowH = eBody.getHeight() / 2;
+        const int rowH = juce::jmax(0, eBody.getHeight() / 2);
         auto rTop = eBody.removeFromTop(rowH);
-        const int kw = rTop.getWidth() / 3;
+        const int kw = juce::jmax(0, rTop.getWidth() / 3);
         satDriveKnob->setBounds(rTop.removeFromLeft(kw));
         harmonicsKnob->setBounds(rTop.removeFromLeft(kw));
         lowWeightKnob->setBounds(rTop);

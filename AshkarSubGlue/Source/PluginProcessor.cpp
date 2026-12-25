@@ -6,7 +6,7 @@ AshkarSubGlueProcessor::AshkarSubGlueProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)
-          .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
+          .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts(*this, nullptr, "ASHKAR_SUB_GLUE_STATE", createParameterLayout()),
       presetManager(apvts) {
     const auto& specs = presetManager.getFactorySpecs();
@@ -92,14 +92,16 @@ bool AshkarSubGlueProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
 }
 
 void AshkarSubGlueProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
-    inputGainSmooth.reset(sampleRate, 0.015);
-    outputGainSmooth.reset(sampleRate, 0.015);
-    kickDetector.prepare(sampleRate, samplesPerBlock);
-    sidechainDucker.prepare(sampleRate);
-    dynamicEq.prepare(sampleRate, samplesPerBlock);
-    phaseAligner.prepare(sampleRate);
-    bassEnhancer.prepare(sampleRate, samplesPerBlock);
-    signalAnalyzer.prepare(sampleRate);
+    const double safeSr = juce::jmax(8000.0, sampleRate);
+    const int safeBlock = juce::jmax(512, samplesPerBlock);
+    inputGainSmooth.reset(safeSr, 0.015);
+    outputGainSmooth.reset(safeSr, 0.015);
+    kickDetector.prepare(safeSr, safeBlock);
+    sidechainDucker.prepare(safeSr);
+    dynamicEq.prepare(safeSr, safeBlock);
+    phaseAligner.prepare(safeSr);
+    bassEnhancer.prepare(safeSr, safeBlock);
+    signalAnalyzer.prepare(safeSr);
 
     bypassDelayRing[0].fill(0.0f);
     bypassDelayRing[1].fill(0.0f);
@@ -204,12 +206,29 @@ ashkar::dsp::AutoAnalysisResult AshkarSubGlueProcessor::runAutoAnalysisAndApply(
 void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
     juce::ScopedNoDenormals noDenormals;
 
+    if (getBusCount(true) <= 0 || getBusCount(false) <= 0) return;
+    const int mainInCh = getChannelCountOfBus(true, 0);
+    const int mainOutCh = getChannelCountOfBus(false, 0);
+    const int mainStartIn = getChannelIndexInProcessBlockBuffer(true, 0, 0);
+    const int mainStartOut = getChannelIndexInProcessBlockBuffer(false, 0, 0);
+    if (mainInCh <= 0 || mainOutCh <= 0 || mainStartIn < 0 || mainStartOut < 0 ||
+        (mainStartIn + mainInCh) > buffer.getNumChannels() ||
+        (mainStartOut + mainOutCh) > buffer.getNumChannels()) {
+        return;
+    }
+
     auto mainBus = getBusBuffer(buffer, true, 0);
-    const auto* scBusPtr = (getBusCount(true) > 1) ? getBus(true, 1) : nullptr;
-    const bool scBusActive = (scBusPtr != nullptr) && scBusPtr->isEnabled();
-    auto scBus = scBusActive ? getBusBuffer(buffer, true, 1) : juce::AudioBuffer<float>();
     const int numCh = juce::jmin(2, mainBus.getNumChannels());
     const int numSamples = mainBus.getNumSamples();
+    if (numCh <= 0 || numSamples <= 0) return;
+
+    const auto* scBusPtr = (getBusCount(true) > 1) ? getBus(true, 1) : nullptr;
+    const int scBusCh = (scBusPtr != nullptr) ? scBusPtr->getNumberOfChannels() : 0;
+    const int scStartCh = (scBusPtr != nullptr) ? getChannelIndexInProcessBlockBuffer(true, 1, 0) : -1;
+    const bool scBusActive = (scBusPtr != nullptr) && scBusPtr->isEnabled() &&
+                             scBusCh > 0 && scStartCh >= 0 &&
+                             (scStartCh + scBusCh) <= buffer.getNumChannels();
+    auto scBus = scBusActive ? getBusBuffer(buffer, true, 1) : juce::AudioBuffer<float>();
     const int pdcDelay = juce::jlimit(0, 255, bassEnhancer.getLatencySamples());
 
     float inPeak = 0.0f;
@@ -272,7 +291,8 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
                                   *apvts.getRawParameterValue("bass_density"),
                                   *apvts.getRawParameterValue("dyn_xover"));
 
-    const int holdSamples = static_cast<int>((*apvts.getRawParameterValue("duck_hold") * 0.001f) * getSampleRate());
+    const double safeSr = juce::jmax(8000.0, getSampleRate());
+    const int holdSamples = juce::jmax(0, static_cast<int>((*apvts.getRawParameterValue("duck_hold") * 0.001f) * static_cast<float>(safeSr)));
 
     const bool scSolo = *apvts.getRawParameterValue("sc_solo") > 0.5f;
     const bool detEn = *apvts.getRawParameterValue("det_enabled") > 0.5f;
@@ -282,7 +302,7 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
     const bool duckEn = *apvts.getRawParameterValue("duck_enabled") > 0.5f;
     const bool aggr = *apvts.getRawParameterValue("duck_mode") > 0.5f;
-    const auto curve = static_cast<ashkar::dsp::DuckCurve>(static_cast<int>(*apvts.getRawParameterValue("duck_curve")));
+    const auto curve = static_cast<ashkar::dsp::DuckCurve>(juce::jlimit(0, 3, static_cast<int>(*apvts.getRawParameterValue("duck_curve"))));
     const float duckAmt = *apvts.getRawParameterValue("duck_amount");
     const float atkMs = *apvts.getRawParameterValue("duck_attack");
     const float relMs = *apvts.getRawParameterValue("duck_release");
@@ -390,6 +410,13 @@ void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     const float prevOut = atomicOutputDb.load(std::memory_order_relaxed);
     atomicOutputDb.store(outDb > prevOut ? outDb : (0.85f * prevOut + 0.15f * outDb), std::memory_order_relaxed);
 
+    if (mainStartOut != mainStartIn) {
+        auto outBus = getBusBuffer(buffer, false, 0);
+        const int copyCh = juce::jmin(numCh, outBus.getNumChannels());
+        for (int c = 0; c < copyCh; ++c)
+            outBus.copyFrom(c, 0, mainBus, c, 0, numSamples);
+    }
+
     atomicGainReductionDb.store(sidechainDucker.getGainReductionDb(), std::memory_order_relaxed);
     atomicDynEqReductionDb.store(dynEn ? dynamicEq.getLastCutDb() : 0.0f, std::memory_order_relaxed);
     atomicDuckEnvelope.store(sidechainDucker.getEnvelopeNorm(), std::memory_order_relaxed);
@@ -421,7 +448,7 @@ void AshkarSubGlueProcessor::getStateInformation(juce::MemoryBlock& destData) {
     wrapper.addChild(savedAutoState.createCopy(), -1, nullptr);
     wrapper.addChild(savedManualState.createCopy(), -1, nullptr);
     std::unique_ptr<juce::XmlElement> xml(wrapper.createXml());
-    copyXmlToBinary(*xml, destData);
+    if (xml != nullptr) copyXmlToBinary(*xml, destData);
 }
 
 void AshkarSubGlueProcessor::setStateInformation(const void* data, int sizeInBytes) {
@@ -442,6 +469,11 @@ void AshkarSubGlueProcessor::setStateInformation(const void* data, int sizeInByt
             const auto& targetTree = currentAutoMode ? savedAutoState : savedManualState;
             if (targetTree.isValid() && targetTree.hasType(apvts.state.getType()))
                 apvts.replaceState(targetTree);
+        } else if (tree.isValid() && tree.hasType(apvts.state.getType())) {
+            apvts.replaceState(tree);
+            currentAutoMode = (*apvts.getRawParameterValue("det_mode") < 0.5f);
+            savedAutoState = apvts.copyState();
+            savedManualState = apvts.copyState();
         }
     }
 }
