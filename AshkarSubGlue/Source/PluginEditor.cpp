@@ -68,8 +68,6 @@ void LabeledKnob::resized() {
     if (b.getWidth() < 8 || b.getHeight() < 8) return;
     const bool compact = smallStyle || (b.getHeight() < 74);
     const int lblH = juce::jmin(compact ? 11 : 13, b.getHeight());
-    const int txtH = compact ? 12 : 14;
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, juce::jmax(44, b.getWidth() - 4), txtH);
     nameLabel.setFont(AshkarLookAndFeel::makeDisplayFont(compact ? 8.8f : 10.2f, true));
     nameLabel.setBounds(b.removeFromBottom(lblH));
     slider.setBounds(b);
@@ -1288,6 +1286,23 @@ AshkarSubGlueEditor::~AshkarSubGlueEditor() {
     presetBrowserOverlay.reset();
     licenseStatusOverlay.reset();
     activationOverlay.reset();
+}
+
+void AshkarSubGlueEditor::parentHierarchyChanged() {
+#ifdef _WIN32
+    if (auto* peer = getPeer()) {
+        const auto engines = peer->getAvailableRenderingEngines();
+        for (int i = 0; i < engines.size(); ++i) {
+            if (engines[i].containsIgnoreCase("Software")) {
+                if (peer->getCurrentRenderingEngine() != i) {
+                    peer->setCurrentRenderingEngine(i);
+                    repaint();
+                }
+                break;
+            }
+        }
+    }
+#endif
 }
 
 void AshkarSubGlueEditor::applyScale(UiScale scale) {

@@ -35,7 +35,7 @@ include(FetchContent)
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+    GIT_TAG 8.0.15
 )
 FetchContent_MakeAvailable(JUCE)
 
@@ -121,7 +121,7 @@ target_link_libraries(AshkarSubGlue
         $<$<PLATFORM_ID:Darwin>:-framework Security>
     PUBLIC
         juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:juce::juce_recommended_lto_flags>
         juce::juce_recommended_warning_flags
 )
 

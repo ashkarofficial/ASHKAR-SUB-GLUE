@@ -156,6 +156,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
 
 private:
     enum class UiScale { Small, Medium, Large };

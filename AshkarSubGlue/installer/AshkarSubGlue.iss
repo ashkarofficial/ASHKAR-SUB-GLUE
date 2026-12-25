@@ -47,6 +47,9 @@ Name: "vst3"; Description: "ASHKAR SUB-GLUE VST3 (64-bit)"; Types: full compact 
 Name: "aax"; Description: "ASHKAR SUB-GLUE AAX Native (64-bit Pro Tools)"; Types: full
 #endif
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\ASHKAR SUB-GLUE.vst3"
+
 [Files]
 Source: "{#Vst3SourceDir}\\*"; DestDir: "{app}\ASHKAR SUB-GLUE.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 #if HasAax

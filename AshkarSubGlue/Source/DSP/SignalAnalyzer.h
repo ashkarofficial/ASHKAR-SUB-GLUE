@@ -42,17 +42,27 @@ public:
     static constexpr int kFftOrder = 13; // 8192 samples (~5.86 Hz/bin @ 48 kHz)
     static constexpr int kFftSize = 1 << kFftOrder;
 
+    SignalAnalyzer()
+        : kickRing(kFftSize, 0.0f),
+          bassRing(kFftSize, 0.0f),
+          kFft(kFftSize * 2, 0.0f),
+          bFft(kFftSize * 2, 0.0f),
+          kTemp(kFftSize, 0.0f),
+          bTemp(kFftSize, 0.0f),
+          visSpecKick(kFftSize * 2, 0.0f),
+          visSpecBass(kFftSize * 2, 0.0f) {}
+
     void prepare(double sampleRate) {
         sr = juce::jmax(8000.0, sampleRate);
-        kickRing.assign(kFftSize, 0.0f);
-        bassRing.assign(kFftSize, 0.0f);
-        kFft.assign(kFftSize * 2, 0.0f);
-        bFft.assign(kFftSize * 2, 0.0f);
-        kTemp.assign(kFftSize, 0.0f);
-        bTemp.assign(kFftSize, 0.0f);
-        visSpecKick.assign(kFftSize * 2, 0.0f);
-        visSpecBass.assign(kFftSize * 2, 0.0f);
-        writePos.store(0);
+        std::fill(kickRing.begin(), kickRing.end(), 0.0f);
+        std::fill(bassRing.begin(), bassRing.end(), 0.0f);
+        std::fill(kFft.begin(), kFft.end(), 0.0f);
+        std::fill(bFft.begin(), bFft.end(), 0.0f);
+        std::fill(kTemp.begin(), kTemp.end(), 0.0f);
+        std::fill(bTemp.begin(), bTemp.end(), 0.0f);
+        std::fill(visSpecKick.begin(), visSpecKick.end(), 0.0f);
+        std::fill(visSpecBass.begin(), visSpecBass.end(), 0.0f);
+        writePos.store(0, std::memory_order_release);
         lastVisHead = -1;
         lastSignalCounter = 0;
     }

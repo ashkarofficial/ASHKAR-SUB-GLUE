@@ -21,53 +21,55 @@ AshkarSubGlueProcessor::AshkarSubGlueProcessor()
 
 juce::AudioProcessorValueTreeState::ParameterLayout AshkarSubGlueProcessor::createParameterLayout() {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
-    p.push_back(std::make_unique<juce::AudioParameterBool>("bypass", "Bypass", false));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("input_gain", "Input Gain", -12.0f, 12.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("output_gain", "Output Gain", -12.0f, 12.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("kick_level", "Kick Level", -12.0f, 6.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("bass_level", "Bass Level", -12.0f, 6.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("mono_output", "Mono Output", false));
+    auto pid = [](const char* id) { return juce::ParameterID { id, 1 }; };
 
-    p.push_back(std::make_unique<juce::AudioParameterBool>("det_enabled", "Detection On", true));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("det_source", "Source", juce::StringArray{"Internal", "Ext Sidechain"}, 0));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("det_mode", "Mode", juce::StringArray{"Auto", "Manual"}, 0));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("sensitivity", "Sensitivity", 0.0f, 100.0f, 62.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("threshold_db", "Threshold", -48.0f, 0.0f, -20.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("transient_det", "Transient Detection", 0.0f, 100.0f, 68.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("sc_hpf", "SC HPF", 20.0f, 250.0f, 35.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("sc_lpf", "SC LPF", 80.0f, 2000.0f, 240.0f));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("sc_solo", "SC Listen Solo", false));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("bypass"), "Bypass", false));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("input_gain"), "Input Gain", -12.0f, 12.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("output_gain"), "Output Gain", -12.0f, 12.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("kick_level"), "Kick Level", -12.0f, 6.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("bass_level"), "Bass Level", -12.0f, 6.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("mono_output"), "Mono Output", false));
 
-    p.push_back(std::make_unique<juce::AudioParameterBool>("duck_enabled", "Ducking On", true));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("duck_mode", "Duck Mode", juce::StringArray{"Natural", "Aggressive"}, 0));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("duck_curve", "Duck Curve", juce::StringArray{"Linear", "Log", "Exp", "S-Curve"}, 3));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("duck_amount", "Duck Amount", 0.0f, 100.0f, 45.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("duck_attack", "Attack", 0.5f, 50.0f, 4.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("duck_hold", "Hold", 0.0f, 150.0f, 14.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("duck_release", "Release", 20.0f, 500.0f, 115.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("det_enabled"), "Detection On", true));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>(pid("det_source"), "Source", juce::StringArray{"Internal", "Ext Sidechain"}, 0));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>(pid("det_mode"), "Mode", juce::StringArray{"Auto", "Manual"}, 0));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("sensitivity"), "Sensitivity", 0.0f, 100.0f, 62.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("threshold_db"), "Threshold", -48.0f, 0.0f, -20.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("transient_det"), "Transient Detection", 0.0f, 100.0f, 68.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("sc_hpf"), "SC HPF", 20.0f, 250.0f, 35.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("sc_lpf"), "SC LPF", 80.0f, 2000.0f, 240.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("sc_solo"), "SC Listen Solo", false));
 
-    p.push_back(std::make_unique<juce::AudioParameterBool>("dyneq_enabled", "Dyn EQ On", true));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_focus", "Focus Freq", 30.0f, 200.0f, 62.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_q", "Bandwidth Q", 0.5f, 6.0f, 1.6f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_depth", "Dyn Depth", 0.0f, 24.0f, 8.5f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_amount", "Dyn Amount", 0.0f, 100.0f, 100.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_xover", "Harmonic Split", 100.0f, 400.0f, 185.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("duck_enabled"), "Ducking On", true));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>(pid("duck_mode"), "Duck Mode", juce::StringArray{"Natural", "Aggressive"}, 0));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>(pid("duck_curve"), "Duck Curve", juce::StringArray{"Linear", "Log", "Exp", "S-Curve"}, 3));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("duck_amount"), "Duck Amount", 0.0f, 100.0f, 45.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("duck_attack"), "Attack", 0.5f, 50.0f, 4.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("duck_hold"), "Hold", 0.0f, 150.0f, 14.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("duck_release"), "Release", 20.0f, 500.0f, 115.0f));
 
-    p.push_back(std::make_unique<juce::AudioParameterBool>("phase_enabled", "Phase On", true));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("phase_auto", "Phase Auto Mode", true));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("phase_invert", "Polarity Invert", false));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("phase_delay_ms", "Phase Delay", 0.0f, 15.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("phase_offset_deg", "Fine Phase Offset", -180.0f, 180.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("mono_sub", "Sub <90Hz Mono", true));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("dyneq_enabled"), "Dyn EQ On", true));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("dyn_focus"), "Focus Freq", 30.0f, 200.0f, 62.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("dyn_q"), "Bandwidth Q", 0.5f, 6.0f, 1.6f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("dyn_depth"), "Dyn Depth", 0.0f, 24.0f, 8.5f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("dyn_amount"), "Dyn Amount", 0.0f, 100.0f, 100.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("dyn_xover"), "Harmonic Split", 100.0f, 400.0f, 185.0f));
 
-    p.push_back(std::make_unique<juce::AudioParameterBool>("glue_enabled", "Glue On", true));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("sat_drive", "Saturation", 0.0f, 100.0f, 24.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("harmonics", "Harmonics", 0.0f, 100.0f, 32.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("low_weight", "Low Weight", -6.0f, 9.0f, 1.5f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("transient_pres", "Transient", 0.0f, 100.0f, 48.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("bass_density", "Bass Density", 0.0f, 100.0f, 44.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("glue_comp", "Glue Comp", 0.0f, 100.0f, 36.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("glue_mix", "Dry/Wet Mix", 0.0f, 100.0f, 72.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("phase_enabled"), "Phase On", true));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("phase_auto"), "Phase Auto Mode", true));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("phase_invert"), "Polarity Invert", false));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("phase_delay_ms"), "Phase Delay", 0.0f, 15.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("phase_offset_deg"), "Fine Phase Offset", -180.0f, 180.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("mono_sub"), "Sub <90Hz Mono", true));
+
+    p.push_back(std::make_unique<juce::AudioParameterBool>(pid("glue_enabled"), "Glue On", true));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("sat_drive"), "Saturation", 0.0f, 100.0f, 24.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("harmonics"), "Harmonics", 0.0f, 100.0f, 32.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("low_weight"), "Low Weight", -6.0f, 9.0f, 1.5f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("transient_pres"), "Transient", 0.0f, 100.0f, 48.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("bass_density"), "Bass Density", 0.0f, 100.0f, 44.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("glue_comp"), "Glue Comp", 0.0f, 100.0f, 36.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(pid("glue_mix"), "Dry/Wet Mix", 0.0f, 100.0f, 72.0f));
     return { p.begin(), p.end() };
 }
 
@@ -145,7 +147,8 @@ bool AshkarSubGlueProcessor::loadUserPreset(const juce::String& presetName) {
     activePresetId = "user:" + presetName;
     activePresetName = presetName;
     activePresetCategory = cat.isNotEmpty() ? cat : "USER";
-    currentAutoMode = (*apvts.getRawParameterValue("det_mode") < 0.5f);
+    if (auto* dm = apvts.getRawParameterValue("det_mode"))
+        currentAutoMode = (*dm < 0.5f);
     return true;
 }
 
@@ -206,6 +209,7 @@ ashkar::dsp::AutoAnalysisResult AshkarSubGlueProcessor::runAutoAnalysisAndApply(
 void AshkarSubGlueProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
     juce::ScopedNoDenormals noDenormals;
 
+    if (buffer.getNumSamples() <= 0 || buffer.getNumChannels() <= 0) return;
     if (getBusCount(true) <= 0 || getBusCount(false) <= 0) return;
     const int mainInCh = getChannelCountOfBus(true, 0);
     const int mainOutCh = getChannelCountOfBus(false, 0);
@@ -455,13 +459,28 @@ void AshkarSubGlueProcessor::setStateInformation(const void* data, int sizeInByt
     if (data == nullptr || sizeInBytes <= 0) return;
     if (auto xml = getXmlFromBinary(data, sizeInBytes)) {
         auto tree = juce::ValueTree::fromXml(*xml);
+        if (!tree.isValid()) return;
+
+        auto mergeIntoCurrentTree = [this](const juce::ValueTree& incoming) {
+            if (!incoming.isValid() || !incoming.hasType(apvts.state.getType()))
+                return juce::ValueTree{};
+            auto merged = apvts.copyState();
+            for (int i = 0; i < incoming.getNumChildren(); ++i) {
+                const auto srcChild = incoming.getChild(i);
+                const auto pid = srcChild.getProperty("id");
+                if (pid.isVoid()) continue;
+                auto dstChild = merged.getChildWithProperty("id", pid);
+                if (dstChild.isValid() && srcChild.hasProperty("value"))
+                    dstChild.setProperty("value", srcChild.getProperty("value"), nullptr);
+            }
+            return merged;
+        };
+
         if (tree.hasType("ASHKAR_SUB_GLUE_SESSION") && tree.getNumChildren() >= 2) {
-            auto autoChild = tree.getChild(0);
-            auto manChild = tree.getChild(1);
-            if (autoChild.isValid() && autoChild.hasType(apvts.state.getType()))
-                savedAutoState = autoChild.createCopy();
-            if (manChild.isValid() && manChild.hasType(apvts.state.getType()))
-                savedManualState = manChild.createCopy();
+            auto mergedAuto = mergeIntoCurrentTree(tree.getChild(0));
+            auto mergedMan = mergeIntoCurrentTree(tree.getChild(1));
+            if (mergedAuto.isValid()) savedAutoState = mergedAuto;
+            if (mergedMan.isValid()) savedManualState = mergedMan;
             currentAutoMode = tree.getProperty("activeMode", "auto").toString() == "auto";
             activePresetId = tree.getProperty("activePresetId", activePresetId).toString();
             activePresetName = tree.getProperty("activePresetName", activePresetName).toString();
@@ -469,11 +488,15 @@ void AshkarSubGlueProcessor::setStateInformation(const void* data, int sizeInByt
             const auto& targetTree = currentAutoMode ? savedAutoState : savedManualState;
             if (targetTree.isValid() && targetTree.hasType(apvts.state.getType()))
                 apvts.replaceState(targetTree);
-        } else if (tree.isValid() && tree.hasType(apvts.state.getType())) {
-            apvts.replaceState(tree);
-            currentAutoMode = (*apvts.getRawParameterValue("det_mode") < 0.5f);
-            savedAutoState = apvts.copyState();
-            savedManualState = apvts.copyState();
+        } else if (tree.hasType(apvts.state.getType())) {
+            auto merged = mergeIntoCurrentTree(tree);
+            if (merged.isValid()) {
+                apvts.replaceState(merged);
+                if (auto* dm = apvts.getRawParameterValue("det_mode"))
+                    currentAutoMode = (*dm < 0.5f);
+                savedAutoState = apvts.copyState();
+                savedManualState = apvts.copyState();
+            }
         }
     }
 }
